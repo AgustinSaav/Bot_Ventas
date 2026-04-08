@@ -1,0 +1,31 @@
+# .gitignore MonBot
+# ─────────────────────────────────────────────────────────────────
+
+# Entorno virtual
+env/
+.venv/
+
+# Variables de entorno — NUNCA subir
+.env
+
+# Datos del distribuidor — NUNCA subir
+data/
+*.xlsx
+*.xls
+
+# Vector store local
+chromadb/
+
+# Django
+*.pyc
+__pycache__/
+staticfiles/
+db.sqlite3
+
+# IDE
+.vscode/
+.idea/
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
