@@ -1,6 +1,4 @@
 """
-apps/bot/handlers.py
-─────────────────────────────────────────────────────────────────
 Lógica completa del bot de Telegram.
 
 Flujo de la conversación:
@@ -17,33 +15,13 @@ Seguridad:
 
 import logging
 from telegram import Update
-from telegram.ext import (
-    Application,
-    CommandHandler,
-    MessageHandler,
-    CallbackQueryHandler,
-    ConversationHandler,
-    filters,
-    ContextTypes,
-)
+from telegram.ext import (Application,CommandHandler,MessageHandler,CallbackQueryHandler,ConversationHandler,filters,ContextTypes)
 from django.conf import settings
 from asgiref.sync import sync_to_async
 
-from apps.ventas.queries import (
-    buscar_cliente,
-    ventas_cliente_mes,
-    marcas_compradas_mes,
-    marcas_faltantes,
-    resumen_historico_cliente,
-    ultimo_periodo,
-)
+from apps.ventas.queries import (buscar_cliente,marcas_compradas_mes,marcas_faltantes,resumen_historico_cliente,ultimo_periodo)
 from apps.bot.keyboards import menu_consultas, menu_confirmacion_cliente, menu_volver
-from apps.bot.formatters import (
-    formato_ventas_mes,
-    formato_marcas_compradas,
-    formato_marcas_faltantes,
-    formato_resumen,
-)
+from apps.bot.formatters import (formato_marcas_compradas,formato_marcas_faltantes,formato_resumen)
 
 logger = logging.getLogger(__name__)
 
@@ -51,12 +29,9 @@ logger = logging.getLogger(__name__)
 ESPERANDO_CLIENTE = 1
 ESPERANDO_OPCION  = 2
 
-
-# ─────────────────────────────────────────────────────────────
 # Helpers
-# ─────────────────────────────────────────────────────────────
 
-# ✅ Como debe quedar
+#Verifica si el telegram_id tiene acceso al bot.
 @sync_to_async
 def _verificar_acceso(telegram_id: int):
     from apps.clientes.models import Vendedor
@@ -66,23 +41,17 @@ def _verificar_acceso(telegram_id: int):
     except Vendedor.DoesNotExist:
         return False, None
 
-
+#Log admin: Guarda un registro de la consulta
 @sync_to_async
 def _guardar_log(vendedor, tipo: str, cliente_cod: str = ""):
     try:
         from apps.clientes.models import LogConsulta
-        LogConsulta.objects.create(
-            vendedor=vendedor,
-            tipo_consulta=tipo,
-            cliente_cod=cliente_cod,
-        )
+        LogConsulta.objects.create(vendedor=vendedor,tipo_consulta=tipo,cliente_cod=cliente_cod)
     except Exception as e:
         logger.error(f"Error guardando log: {e}")
 
 
-# ─────────────────────────────────────────────────────────────
 # Handlers
-# ─────────────────────────────────────────────────────────────
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Comando /start — verifica acceso y pide el cliente."""
@@ -209,11 +178,6 @@ async def manejar_boton(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
         await query.edit_message_text("⚠️ No hay cliente seleccionado. Escribí /start.")
         return ConversationHandler.END
 
-    if data == "ventas_mes":
-        resultado = ventas_cliente_mes(cliente_cod, periodo)
-        texto = formato_ventas_mes(resultado)
-        await _guardar_log(vendedor, "ventas_mes", cliente_cod)
-
     elif data == "marcas_compradas":
         resultado = marcas_compradas_mes(cliente_cod, periodo)
         texto = formato_marcas_compradas(resultado)
@@ -303,7 +267,6 @@ def crear_app() -> Application:
 
     app = Application.builder().token(token).build()
 
-    # Conversación principal
     conv_handler = ConversationHandler(
         entry_points=[CommandHandler("start", start)],
         states={

@@ -1,8 +1,5 @@
 """
-ventas/queries.py
-─────────────────────────────────────────────────────────────────
 Todas las consultas analíticas sobre el DataFrame en memoria.
-
 Reglas de este módulo:
   - Cada función recibe parámetros simples (strings, ints)
   - Cada función retorna un dict o list serializable
@@ -10,95 +7,50 @@ Reglas de este módulo:
   - No sabe nada del bot ni de Telegram
   - Agregar una consulta nueva = agregar una función acá
 """
+
 import pandas as pd
 from apps.ventas.datastore import get_df
+import sys
+import json
+from apps.ventas.datastore import cargar_excel
 
+# 1. ¿Qué marcas compró el cliente X en el mes Y?
+def marcas_compradas_mes(cliente_cod: str, anio_mes: str) -> dict:
 
-# ─────────────────────────────────────────────────────────────
-# 1. ¿Cuánto compró el cliente X en el mes Y?
-# ─────────────────────────────────────────────────────────────
-
-def ventas_cliente_mes(cliente_cod: str, anio_mes: str) -> dict:
-    """
-    Resumen de compras de un cliente en un período específico.
-
-    Ejemplo de uso:
-        ventas_cliente_mes("3", "2026/03")
-    """
+    #Lista de marcas que compró un cliente en un período, con detalle.
     df = get_df()
     cod = cliente_cod.strip().upper()
     periodo = anio_mes.strip().upper()
-
+ 
     filtro = df[
         (df["cliente_cod"] == cod) &
         (df["anio_mes"] == periodo)
     ]
-
+ 
     if filtro.empty:
-        return {
-            "error": f"No hay datos para el cliente {cod} en el período {periodo}."
-        }
-
-    return {
-        "cliente_cod": cod,
-        "cliente_nom": filtro["cliente_nom"].iloc[0],
-        "periodo": periodo,
-        "total_bultos": float(round(filtro["bultos"].sum(), 2)),
-        "total_hl": float(round(filtro["hectolitros"].sum(), 2)),
-        "por_marca": (
-            filtro.groupby("marca")["bultos"]
+        return {"error": f"No hay datos para el cliente {cod} en {periodo}."}
+ 
+    # Agrupar por unidad de negocio → marcas con bultos
+    por_unidad = {}
+    for unidad, grupo in filtro.groupby("unidad_negocio"):
+        marcas = (
+            grupo.groupby("marca")["bultos"]
             .sum()
             .round(2)
             .sort_values(ascending=False)
             .to_dict()
-        ),
-    }
-
-
-# ─────────────────────────────────────────────────────────────
-# 2. ¿Qué marcas compró el cliente X en el mes Y?
-# ─────────────────────────────────────────────────────────────
-
-def marcas_compradas_mes(cliente_cod: str, anio_mes: str) -> dict:
-    """
-    Lista de marcas que compró un cliente en un período, con detalle.
-    """
-    df = get_df()
-    cod = cliente_cod.strip().upper()
-    periodo = anio_mes.strip().upper()
-
-    filtro = df[
-        (df["cliente_cod"] == cod) &
-        (df["anio_mes"] == periodo)
-    ]
-
-    if filtro.empty:
-        return {
-            "error": f"No hay datos para el cliente {cod} en {periodo}."
-        }
-
-    detalle = (
-        filtro.groupby(["marca", "division"])
-        .agg(bultos=("bultos", "sum"), hl=("hectolitros", "sum"))
-        .round(2)
-        .reset_index()
-        .sort_values("bultos", ascending=False)
-        .to_dict(orient="records")
-    )
-
+        )
+        por_unidad[unidad] = marcas
+ 
     return {
         "cliente_cod": cod,
         "cliente_nom": filtro["cliente_nom"].iloc[0],
-        "periodo":     periodo,
+        "periodo": periodo,
         "cantidad_marcas": filtro["marca"].nunique(),
-        "detalle":     detalle,
+        "por_unidad": por_unidad,
     }
 
-
-# ─────────────────────────────────────────────────────────────
-# 3. ¿Qué marcas le faltan comprar al cliente X?
-# ─────────────────────────────────────────────────────────────
-
+# 2. ¿Qué marcas le faltan comprar al cliente X?
 def marcas_faltantes(cliente_cod: str, ultimos_meses: int = 3) -> dict:
     """
     Marcas del catálogo total que el cliente NO compró
@@ -122,32 +74,47 @@ def marcas_faltantes(cliente_cod: str, ultimos_meses: int = 3) -> dict:
         (df["anio_mes"].isin(periodos_a_analizar))
     ]
 
+    # Verificar si el cliente existe en algún período
     if compras_cliente.empty:
-        # Verificar si el cliente existe en algún período
         existe = df[df["cliente_cod"] == cod]
         if existe.empty:
             return {"error": f"Cliente {cod} no encontrado en el histórico."}
-        return {
-            "error": f"Cliente {cod} no tuvo compras en los períodos {periodos_a_analizar}."
-        }
+        return {"error": f"Cliente {cod} sin compras en {periodos_a_analizar}."}
 
-    marcas_compradas = set(compras_cliente["marca"].unique())
-    marcas_sin_compra = sorted(todas_las_marcas - marcas_compradas)
+    # Todas las marcas por unidad de negocio en el sistema
+    todas_por_unidad = (
+        df.groupby("unidad_negocio")["marca"]
+        .apply(lambda x: set(x.unique()))
+        .to_dict()
+    )
+
+    # Marcas que compró este cliente por unidad de negocio
+    compradas_por_unidad = (
+        compras_cliente.groupby("unidad_negocio")["marca"]
+        .apply(lambda x: set(x.unique()))
+        .to_dict()
+    )
+        
+    # Calcular faltantes por unidad de negocio
+    faltantes_por_unidad = {}
+    for unidad, todas in todas_por_unidad.items():
+        compradas = compradas_por_unidad.get(unidad, set())
+        faltantes = sorted(todas - compradas)
+        if faltantes:
+            faltantes_por_unidad[unidad] = faltantes
+ 
+    total_faltantes = sum(len(v) for v in faltantes_por_unidad.values())
+
 
     return {
         "cliente_cod": cod,
         "cliente_nom": compras_cliente["cliente_nom"].iloc[0],
         "periodos_analizados": periodos_a_analizar,
-        "marcas_que_compra": sorted(marcas_compradas),
-        "marcas_faltantes": marcas_sin_compra,
-        "cantidad_faltantes": len(marcas_sin_compra),
+        "faltantes_por_unidad": faltantes_por_unidad,
+        "total_faltantes": total_faltantes,
     }
 
-
-# ─────────────────────────────────────────────────────────────
-# 4. Resumen histórico completo del cliente
-# ─────────────────────────────────────────────────────────────
-
+# 3. Resumen histórico completo del cliente
 def resumen_historico_cliente(cliente_cod: str) -> dict:
     """
     Vista completa del cliente: todo su histórico disponible.
@@ -160,43 +127,44 @@ def resumen_historico_cliente(cliente_cod: str) -> dict:
     if filtro.empty:
         return {"error": f"Cliente {cod} no encontrado en el histórico."}
 
-    # Evolución mensual de bultos
-    evolucion = (
-        filtro.groupby("anio_mes")["bultos"]
+    # Total por unidad de negocio
+    total_por_unidad = (
+        filtro.groupby("unidad_negocio")["bultos"]
         .sum()
         .round(2)
-        .sort_index()
+        .sort_values(ascending=False)
         .to_dict()
     )
 
-    # Mejor mes
-    mejor_mes = max(evolucion, key=evolucion.get)
+    # Top 4 marcas + producto (division) por unidad de negocio en el último mes
+    ultimo_mes = sorted(filtro["anio_mes"].unique())[-1]
+    filtro_mes = filtro[filtro["anio_mes"] == ultimo_mes]
+
+    top_por_unidad = {}
+    for unidad, grupo in filtro_mes.groupby("unidad_negocio"):
+        top = (
+            grupo.groupby(["marca", "division"])
+            .agg(bultos=("bultos", "sum"))
+            .round(2)
+            .reset_index()
+            .sort_values("bultos", ascending=False)
+            .head(4)
+            .to_dict(orient="records")
+        )
+        top_por_unidad[unidad] = top
 
     return {
         "cliente_cod": cod,
         "cliente_nom": filtro["cliente_nom"].iloc[0],
         "total_bultos": float(round(filtro["bultos"].sum(), 2)),
         "total_hl": float(round(filtro["hectolitros"].sum(), 2)),
-        "meses_activo": sorted(filtro["anio_mes"].unique().tolist()),
-        "mejor_mes": mejor_mes,
-        "mejor_mes_bultos": evolucion[mejor_mes],
-        "marcas_historicas": sorted(filtro["marca"].unique().tolist()),
-        "evolucion_mensual": evolucion,
-        "por_unidad_negocio": (
-            filtro.groupby("unidad_negocio")["bultos"]
-            .sum()
-            .round(2)
-            .sort_values(ascending=False)
-            .to_dict()
-        ),
+        "total_por_unidad": total_por_unidad,
+        "ultimo_mes": ultimo_mes,
+        "top_por_unidad": top_por_unidad,
     }
 
-
-# ─────────────────────────────────────────────────────────────
-# 5. Buscar cliente por código o nombre parcial
+# 4. Buscar cliente por código o nombre parcial
 #    (fallback sin ChromaDB, para búsqueda exacta)
-# ─────────────────────────────────────────────────────────────
-
 def buscar_cliente(texto: str) -> list[dict]:
     """
     Busca clientes cuyo código o nombre contenga el texto dado.
@@ -222,12 +190,8 @@ def buscar_cliente(texto: str) -> list[dict]:
         .to_dict(orient="records")
     )
 
-
-# ─────────────────────────────────────────────────────────────
 # 6. Último período disponible en el dataset
 #    (útil para que el bot sugiera el mes por defecto)
-# ─────────────────────────────────────────────────────────────
-
 def ultimo_periodo() -> str | None:
     """Retorna el período más reciente cargado, ej: '2026/03'"""
     df = get_df()
@@ -243,14 +207,8 @@ def periodos_disponibles() -> list[str]:
         return []
     return sorted(df["anio_mes"].unique().tolist())
 
-
-# ─────────────────────────────────────────────────────────────
 # Ejecución directa para testear sin bot ni Django
-# ─────────────────────────────────────────────────────────────
 if __name__ == "__main__":
-    import sys
-    import json
-    from apps.ventas.datastore import cargar_excel
 
     if len(sys.argv) < 3:
         print("Uso: python queries.py archivo.xlsx codigo_cliente")
