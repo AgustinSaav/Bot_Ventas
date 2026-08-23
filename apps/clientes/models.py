@@ -54,6 +54,7 @@ class LogConsulta(models.Model):
         ('marcas_compradas', '🍺 Qué marcas compró'),
         ('marcas_faltantes', '❌ Qué marcas le faltan'),
         ('resumen', '📊 Resumen histórico'),
+        ('convivencia', '🔄 Convivencia 1.5L y 2L'),
         ('busqueda', '🔍 Búsqueda de cliente'),
         ('otro','Otro'),
     ]

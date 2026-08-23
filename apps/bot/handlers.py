@@ -19,9 +19,9 @@ from telegram.ext import (Application,CommandHandler,MessageHandler,CallbackQuer
 from django.conf import settings
 from asgiref.sync import sync_to_async
 
-from apps.ventas.queries import (buscar_cliente,marcas_compradas_mes,marcas_faltantes,resumen_historico_cliente,ultimo_periodo)
+from apps.ventas.queries import (buscar_cliente,marcas_compradas_mes,marcas_faltantes,resumen_historico_cliente,ultimo_periodo, convivencia_1500_2000)
 from apps.bot.keyboards import menu_consultas, menu_confirmacion_cliente, menu_volver
-from apps.bot.formatters import (formato_marcas_compradas,formato_marcas_faltantes,formato_resumen)
+from apps.bot.formatters import (formato_marcas_compradas,formato_marcas_faltantes,formato_resumen, formato_convivencia)
 
 logger = logging.getLogger(__name__)
 
@@ -74,9 +74,9 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     periodo_txt = f"Período disponible: *{periodo}*" if periodo else "⚠️ Sin datos cargados aún"
 
     await update.message.reply_text(
-        f"👋 Hola *{vendedor.nombre}*\\! Bienvenido a MonBot\\.\n\n"
+        f"👋 Hola *{vendedor.nombre}*\\! Bienvenido a Stella\\.\n\n"
         f"📊 {periodo_txt}\n\n"
-        f"Ingresá el *código* o *nombre* del cliente\\:",
+        f"Ingresá el *código*\\:",
         parse_mode="MarkdownV2"
     )
     return ESPERANDO_CLIENTE
@@ -193,6 +193,11 @@ async def manejar_boton(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
         texto = formato_resumen(resultado)
         await _guardar_log(vendedor, "resumen", cliente_cod)
 
+    elif data == "convivencia":
+        resultado = convivencia_1500_2000(cliente_cod)
+        texto = formato_convivencia(resultado)
+        await _guardar_log(vendedor, "convivencia", cliente_cod)
+ 
     else:
         texto = "⚠️ Opción no reconocida."
 

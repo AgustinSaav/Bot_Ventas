@@ -207,6 +207,74 @@ def periodos_disponibles() -> list[str]:
         return []
     return sorted(df["anio_mes"].unique().tolist())
 
+def convivencia_1500_2000(cliente_cod: str) -> dict:
+    """
+    Analiza la convivencia 1.5L y 2L para PEPSI, 7UP y PASO DE LOS TOROS.
+ 
+    Convivencia efectiva = el cliente compró 1500CC PET Y 2000CC PET
+    de al menos UNA de las tres marcas en el mes actual.
+ 
+    """
+    df = get_df()
+    cod = cliente_cod.strip().upper()
+ 
+    # Período actual
+    periodo = sorted(df["anio_mes"].unique())[-1]
+ 
+    MARCAS_OBJETIVO  = ["PEPSI", "7 UP", "PASO DE LOS TOROS"]
+    CALIBRES_OBJETIVO = ["1500 CC PET", "2000 CC PET"]
+ 
+    filtro = df[
+        (df["cliente_cod"] == cod) &
+        (df["anio_mes"] == periodo) &
+        (df["marca"].isin(MARCAS_OBJETIVO)) &
+        (df["calibre"].isin(CALIBRES_OBJETIVO))
+    ]
+ 
+    if filtro.empty:
+        existe = df[df["cliente_cod"] == cod]
+        if existe.empty:
+            return {"error": f"Cliente {cod} no encontrado."}
+        cliente_nom = existe["cliente_nom"].iloc[0]
+    else:
+        cliente_nom = filtro["cliente_nom"].iloc[0]
+ 
+    # Analizar cada marca
+    estado_marcas = {}
+    for marca in MARCAS_OBJETIVO:
+        calibres_comprados = set(
+            filtro[filtro["marca"] == marca]["calibre"].unique()
+        )
+        tiene_1500 = "1500 CC PET" in calibres_comprados
+        tiene_2000 = "2000 CC PET" in calibres_comprados
+        convivencia_ok = tiene_1500 and tiene_2000
+ 
+        faltantes = []
+        if not tiene_1500:
+            faltantes.append("1500 CC PET")
+        if not tiene_2000:
+            faltantes.append("2000 CC PET")
+ 
+        estado_marcas[marca] = {
+            "tiene_1500": tiene_1500,
+            "tiene_2000": tiene_2000,
+            "convivencia_ok": convivencia_ok,
+            "faltantes": faltantes,
+        }
+ 
+    # Convivencia global efectiva = al menos una marca con ambos calibres
+    convivencia_efectiva = any(
+        v["convivencia_ok"] for v in estado_marcas.values()
+    )
+ 
+    return {
+        "cliente_cod": cod,
+        "cliente_nom": cliente_nom,
+        "periodo": periodo,
+        "estado_marcas": estado_marcas,
+        "convivencia_efectiva": convivencia_efectiva,
+    }
+
 # Ejecución directa para testear sin bot ni Django
 if __name__ == "__main__":
 
@@ -232,3 +300,4 @@ if __name__ == "__main__":
 
     print("\n4. Resumen histórico:")
     print(json.dumps(resumen_historico_cliente(cod), indent=2, ensure_ascii=False))
+

@@ -85,3 +85,44 @@ def formato_resumen(data: dict) -> str:
         f"🏆 *Top 4 marcas — {data['ultimo_mes']}:*\n\n"
         f"{top_txt}"
     )
+
+def formato_convivencia(data: dict) -> str:
+    if "error" in data:
+        return f"⚠️ {data['error']}"
+ 
+    lineas = []
+    for marca, estado in data["estado_marcas"].items():
+        if estado["convivencia_ok"]:
+            lineas.append(f"✅ *{marca}*: tiene 1.5L y 2L")
+        else:
+            faltantes = " y ".join(
+                c.replace("1500 CC PET", "1.5L").replace("2000 CC PET", "2L")
+                for c in estado["faltantes"]
+            )
+            tiene = []
+            if estado["tiene_1500"]:
+                tiene.append("1.5L ✅")
+            if estado["tiene_2000"]:
+                tiene.append("2L ✅")
+ 
+            tiene_txt = f" (tiene: {', '.join(tiene)})" if tiene else ""
+            lineas.append(f"❌ *{marca}*: le falta {faltantes}{tiene_txt}")
+ 
+    detalle = "\n".join(lineas)
+ 
+    if data["convivencia_efectiva"]:
+        estado_global = "✅ *Convivencia EFECTIVA*"
+        conclusion = "El cliente ya tiene al menos una marca con ambas presentaciones."
+    else:
+        estado_global = "❌ *Convivencia NO efectiva*"
+        conclusion = "Ninguna marca tiene ambas presentaciones. Oportunidad de venta."
+ 
+    return (
+        f"🔄 *Convivencia 1.5L y 2L*\n"
+        f"━━━━━━━━━━━━━━━━━━━━\n"
+        f"👤 Cod {data['cliente_cod']} — {data['cliente_nom']}\n"
+        f"📅 *Período:* {data['periodo']}\n\n"
+        f"{detalle}\n\n"
+        f"{estado_global}\n"
+        f"_{conclusion}_"
+    )
